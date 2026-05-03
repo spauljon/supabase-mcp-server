@@ -60,6 +60,20 @@ async function initSupabase(): Promise<void> {
 
 // ─── Tool Handlers ────────────────────────────────────────────────────────────
 
+async function findResearchResult(params: unknown): Promise<ResearchResult | null> {
+  const query = (params as Record<string, unknown>).query as string;
+  if (!query) throw new Error("Missing required parameter: query");
+
+  const { data, error } = await supabase
+    .from("research_results")
+    .select()
+    .eq("query", query)
+    .maybeSingle();
+
+  if (error) throw new Error(`Failed to find research result: ${error.message}`);
+  return data as ResearchResult | null;
+}
+
 async function insertResearchResult(params: unknown): Promise<ResearchResult> {
   const p = params as Record<string, unknown>;
   const query = p.query as string;
@@ -73,12 +87,7 @@ async function insertResearchResult(params: unknown): Promise<ResearchResult> {
 
   const { data, error } = await supabase
     .from("research_results")
-    .insert({
-      query,
-      sources,
-      analysis,
-      report,
-    })
+    .upsert({ query, sources, analysis, report }, { onConflict: "query" })
     .select();
 
   if (error) {
@@ -86,7 +95,7 @@ async function insertResearchResult(params: unknown): Promise<ResearchResult> {
   }
 
   if (!data || data.length === 0) {
-    throw new Error("Insert succeeded but no row was returned");
+    throw new Error("Upsert succeeded but no row was returned");
   }
 
   return data[0] as ResearchResult;
@@ -128,6 +137,13 @@ async function queryResearchResults(params: unknown): Promise<ResearchResult[]> 
 async function handleRequest(req: JSONRPCRequest): Promise<JSONRPCResponse> {
   try {
     switch (req.method) {
+      case "find_research_result":
+        return {
+          jsonrpc: "2.0",
+          result: await findResearchResult(req.params ?? {}),
+          id: req.id,
+        };
+
       case "insert_research_result":
         return {
           jsonrpc: "2.0",
